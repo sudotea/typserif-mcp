@@ -18,15 +18,15 @@ jobs:
       matrix:
         include:
           - target: x86_64-unknown-linux-musl
-            runner: ubuntu-latest
+            runner: blacksmith-4vcpu-ubuntu-2604
           - target: aarch64-unknown-linux-musl
-            runner: ubuntu-24.04-arm
+            runner: blacksmith-4vcpu-ubuntu-2404-arm
           - target: x86_64-apple-darwin
-            runner: macos-latest
+            runner: blacksmith-6vcpu-macos-26
           - target: aarch64-apple-darwin
-            runner: macos-latest
+            runner: blacksmith-6vcpu-macos-26
           - target: x86_64-pc-windows-msvc
-            runner: windows-latest
+            runner: blacksmith-4vcpu-windows-2025
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -70,19 +70,33 @@ jobs:
       - name: Keep the packages
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.target }}
+          name: package-${{ matrix.target }}
           path: ${{ env.PROGRAM }}-${{ matrix.target }}.*
           if-no-files-found: error
           retention-days: 1
 
   image:
-    runs-on: ubuntu-latest
+    needs: programs
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     permissions:
       contents: read
       packages: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Get the Linux packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: package-*-linux-musl
+          path: packages
+          merge-multiple: true
+
+      - name: Unpack the Linux programs
+        run: |
+          mkdir -p programs/amd64 programs/arm64
+          tar -xzf "packages/$PROGRAM-x86_64-unknown-linux-musl.tar.gz" -C programs/amd64 "$PROGRAM"
+          tar -xzf "packages/$PROGRAM-aarch64-unknown-linux-musl.tar.gz" -C programs/arm64 "$PROGRAM"
 
       - name: Set up emulation
         uses: docker/setup-qemu-action@v3
@@ -110,7 +124,9 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
-          context: .
+          context: programs
+          file: Dockerfile
+          target: release
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
@@ -120,7 +136,7 @@ jobs:
     needs:
       - programs
       - image
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     permissions:
       contents: write
     steps:
@@ -130,6 +146,7 @@ jobs:
       - name: Get the packages
         uses: actions/download-artifact@v4
         with:
+          pattern: package-*
           path: packages
           merge-multiple: true
 
