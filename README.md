@@ -88,10 +88,10 @@ MCP_SECRET=          # the output of: openssl rand -hex 32
 Then start it:
 
 ```bash
-docker compose --profile https up -d
+docker compose up -d
 ```
 
-This also starts Caddy, which gets an HTTPS certificate and needs ports 80 and 443. If you already have a reverse proxy, leave out `--profile https` and send `mcp.example.com` to `127.0.0.1:8080`.
+The server listens on `127.0.0.1:8080`. Web apps need HTTPS, so send `mcp.example.com` to it with your reverse proxy or a Cloudflare Tunnel. The proxy has to pass on the `Host` and `Authorization` headers, which most do by default.
 
 Add `https://mcp.example.com/mcp` in your AI app and choose OAuth. See [Connecting AI apps](docs/clients.md) for each app. `/health` answers `ok` while the server runs.
 

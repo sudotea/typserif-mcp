@@ -12,18 +12,3 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-
-  https:
-    image: caddy:2-alpine
-    profiles:
-      - https
-    restart: unless-stopped
-    command: ["caddy", "reverse-proxy", "--from", "${MCP_PUBLIC_URL:-}", "--to", "typserif-mcp:8080"]
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - certificates:/data
-
-volumes:
-  certificates:
