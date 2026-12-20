@@ -27,7 +27,7 @@ It needs Typserif 2.5.4 or later.
 
 Limit the agent to chosen documents, projects or folders when it does not need everything.
 
-See [Connecting AI apps](docs/clients.md) for steps for Claude, ChatGPT, Codex and Gemini.
+See the [Typserif docs](https://sudotea.github.io/Typserif/guide/mcp/) for steps for Claude, ChatGPT, Codex and Gemini.
 
 ## Use it on your computer
 
@@ -45,7 +45,42 @@ Connect it to your Typserif server:
 typserif-mcp login typst.example.com
 ```
 
-It shows the address of a page where you choose what agents may do. Enter the code from that page, and you are connected. Then add the server to your MCP client. Most clients use this format:
+It shows a page where you choose what agents may do. Enter the code from that page, and you are connected:
+
+```text
+  ██████████████████████
+  ██▀      ████      ▀██
+  █▀    ▄▄ ████ █▄▄   ▀█
+       ██▀ ████  ██
+      ███▄ ████   ▀
+       ████▄▄▀▀            Typserif MCP
+        ▀███████▄▄         Version 0.1.1
+           ▄▀▀█████        Connect your AI apps to Typserif
+      ▄▄   ███▄ ▀███
+      ██▄  ████  ██▀
+      ▀███ ████ ██▀
+           ████
+        ▄▄██████▄▄
+
+  1  Open this page and choose what the agent may do
+     https://typst.example.com/connect
+
+  2  Enter the code from that page
+     Code: Y8AN-FSCD
+
+  ✓  Connected as alice
+     Permissions   render, read, review
+     Access ends   2027-03-20 (UTC)
+     Key saved in  /home/alice/.config/typserif-mcp/login.json
+                   Only your user account can read it.
+
+  Add it to your AI app
+     Claude Code   claude mcp add --scope user typserif -- typserif-mcp
+     Other apps    Add an MCP server with the command typserif-mcp
+     Guide         https://sudotea.github.io/Typserif/guide/mcp/
+```
+
+Then add the server to your MCP client. Most clients use this format:
 
 ```json
 {
@@ -101,7 +136,7 @@ docker compose up -d
 
 The server listens on `127.0.0.1:8080`. Web apps need HTTPS, so send `mcp.example.com` to it with your reverse proxy or a Cloudflare Tunnel. The proxy has to pass on the `Host` and `Authorization` headers, which most do by default.
 
-Add `https://mcp.example.com/mcp` in your AI app and choose OAuth. See [Connecting AI apps](docs/clients.md) for each app. `/health` answers `ok` while the server runs.
+Add `https://mcp.example.com/mcp` in your AI app and choose OAuth. See the [Typserif docs](https://sudotea.github.io/Typserif/guide/mcp/) for each app. `/health` answers `ok` while the server runs.
 
 ### Signing in
 
