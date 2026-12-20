@@ -1,0 +1,32 @@
+[package]
+name = "typserif-mcp"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+license = "Apache-2.0"
+description = "MCP server that lets AI agents read, review and edit Typserif documents"
+
+[dependencies]
+anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["form", "http1", "http2", "json", "query", "tokio"] }
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2", "gzip", "json", "multipart"] }
+ring = "0.17"
+rmcp = { version = "3.16.0", default-features = false, features = ["base64", "macros", "server", "transport-io", "transport-streamable-http-server"] }
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal"] }
+tokio-util = "0.7"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = { version = "2", features = ["serde"] }
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
