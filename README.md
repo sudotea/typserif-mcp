@@ -1,5 +1,13 @@
 # Typserif MCP
 
+[![CI](https://img.shields.io/github/actions/workflow/status/sudotea/typserif-mcp/ci.yml?branch=main&label=CI&logo=githubactions&logoColor=white)](https://github.com/sudotea/typserif-mcp/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/sudotea/typserif-mcp?logo=github&logoColor=white)](https://github.com/sudotea/typserif-mcp/releases/latest)
+[![Docker image](https://img.shields.io/badge/Docker-ghcr.io-2496ED?logo=docker&logoColor=white)](https://github.com/sudotea/typserif-mcp/pkgs/container/typserif-mcp)
+[![MCP server](https://img.shields.io/badge/MCP-server-6E56CF?logo=modelcontextprotocol&logoColor=white)](https://modelcontextprotocol.io)
+[![Rust 1.94 or later](https://img.shields.io/badge/Rust-1.94%2B-B7410E?logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![License: Apache 2.0](https://img.shields.io/github/license/sudotea/typserif-mcp)](LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/gRsKdTYj7A)
+
 An [MCP](https://modelcontextprotocol.io) server for [Typserif](https://github.com/sudotea/Typserif). It lets AI agents find, read, review, edit and compile Typst and LaTeX documents and projects, with the permissions of a normal Typserif API key.
 
 It needs Typserif 2.5.4 or later.
