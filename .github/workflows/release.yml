@@ -18,15 +18,15 @@ jobs:
       matrix:
         include:
           - target: x86_64-unknown-linux-musl
-            runner: ubuntu-latest
+            runner: blacksmith-4vcpu-ubuntu-2604
           - target: aarch64-unknown-linux-musl
-            runner: ubuntu-24.04-arm
+            runner: blacksmith-4vcpu-ubuntu-2404-arm
           - target: x86_64-apple-darwin
-            runner: macos-latest
+            runner: blacksmith-6vcpu-macos-26
           - target: aarch64-apple-darwin
-            runner: macos-latest
+            runner: blacksmith-6vcpu-macos-26
           - target: x86_64-pc-windows-msvc
-            runner: windows-latest
+            runner: blacksmith-4vcpu-windows-2025
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -76,7 +76,7 @@ jobs:
           retention-days: 1
 
   image:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     permissions:
       contents: read
       packages: write
@@ -120,7 +120,7 @@ jobs:
     needs:
       - programs
       - image
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     permissions:
       contents: write
     steps:
