@@ -6,6 +6,60 @@ PROGRAM="typserif-mcp"
 VERSION="${TYPSERIF_MCP_VERSION:-latest}"
 INSTALL_DIR="${TYPSERIF_MCP_DIR:-$HOME/.local/bin}"
 
+bold=""
+dim=""
+green=""
+accent=""
+plain=""
+check="*"
+
+prepare_output() {
+    case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+        *[Uu][Tt][Ff]8* | *[Uu][Tt][Ff]-8*) has_symbols=true ;;
+        *) has_symbols=false ;;
+    esac
+    if [ "$has_symbols" = true ]; then
+        check="✓"
+    fi
+    if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != "dumb" ]; then
+        escape="$(printf '\033')"
+        bold="${escape}[1m"
+        dim="${escape}[2m"
+        green="${escape}[32m"
+        accent="${escape}[38;5;105m"
+        plain="${escape}[0m"
+    fi
+}
+
+show_logo() {
+    if [ ! -t 1 ] || [ "$has_symbols" = false ]; then
+        return
+    fi
+    printf '\n%s' "$accent"
+    while IFS= read -r line; do
+        printf '  %s\n' "$line"
+    done <<'LOGO'
+██████████████████████
+██▀      ████      ▀██
+█▀    ▄▄ ████ █▄▄   ▀█
+     ██▀ ████  ██
+    ███▄ ████   ▀
+     ████▄▄▀▀
+      ▀███████▄▄
+         ▄▀▀█████
+    ▄▄   ███▄ ▀███
+    ██▄  ████  ██▀
+    ▀███ ████ ██▀
+         ████
+      ▄▄██████▄▄
+LOGO
+    printf '%s\n  %sTypserif MCP%s\n  %sConnect your AI apps to Typserif%s\n\n' "$plain" "$bold" "$plain" "$dim" "$plain"
+}
+
+done_with() {
+    printf '  %s%s%s  %s\n' "$green" "$check" "$plain" "$1"
+}
+
 stop() {
     printf 'Error: %s\n' "$1" >&2
     exit 1
@@ -59,19 +113,23 @@ checksum() {
 }
 
 main() {
+    prepare_output
+    show_logo
     archive="$PROGRAM-$(target).tar.gz"
     address="$(release_address)"
     folder="$(mktemp -d)"
     trap 'rm -rf "$folder"' EXIT
     trap 'exit 1' HUP INT TERM
 
-    printf 'Downloading %s\n' "$archive"
+    printf '  %sDownloading %s%s\n' "$dim" "$archive" "$plain"
     download "$address/$archive" "$folder/$archive"
     download "$address/$archive.sha256" "$folder/$archive.sha256"
     expected="$(cut -d ' ' -f 1 "$folder/$archive.sha256")"
     if [ -z "$expected" ] || [ "$(checksum "$folder/$archive")" != "$expected" ]; then
         stop "The download does not match its checksum, so nothing was installed"
     fi
+
+    done_with "Downloaded and checked"
 
     tar -xzf "$folder/$archive" -C "$folder" "$PROGRAM" || stop "The download could not be unpacked"
     chmod 755 "$folder/$PROGRAM"
@@ -80,15 +138,16 @@ main() {
     cp "$folder/$PROGRAM" "$INSTALL_DIR/$PROGRAM.new" || stop "$INSTALL_DIR cannot be written to"
     mv -f "$INSTALL_DIR/$PROGRAM.new" "$INSTALL_DIR/$PROGRAM" || stop "$INSTALL_DIR/$PROGRAM cannot be replaced"
 
-    printf 'Installed %s in %s\n\n' "$installed" "$INSTALL_DIR"
+    done_with "Installed $installed in $INSTALL_DIR"
     case ":$PATH:" in
         *":$INSTALL_DIR:"*) command_name="$PROGRAM" ;;
         *)
             command_name="$INSTALL_DIR/$PROGRAM"
-            printf '%s is not in your PATH, so use the full path in your AI app too.\n\n' "$INSTALL_DIR"
+            printf '\n  %s is not in your PATH, so use the full path in your AI app too.\n' "$INSTALL_DIR"
             ;;
     esac
-    printf 'Connect it to your Typserif server:\n\n  %s login typst.example.com\n' "$command_name"
+    printf '\n  %sNext, connect it to your Typserif server%s\n\n' "$bold" "$plain"
+    printf '     %s%s login typst.example.com%s\n\n' "$accent" "$command_name" "$plain"
 }
 
 main

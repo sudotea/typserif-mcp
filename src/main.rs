@@ -8,6 +8,7 @@ mod saved_login;
 mod scopes;
 mod server;
 mod sign_in;
+mod terminal;
 #[cfg(test)]
 mod tests;
 mod text;
