@@ -54,7 +54,7 @@ It shows a page where you choose what agents may do. Enter the code from that pa
        ██▀ ████  ██
       ███▄ ████   ▀
        ████▄▄▀▀            Typserif MCP
-        ▀███████▄▄         Version 0.1.1
+        ▀███████▄▄         Version 0.1.2
            ▄▀▀█████        Connect your AI apps to Typserif
       ▄▄   ███▄ ▀███
       ██▄  ████  ██▀
@@ -69,9 +69,10 @@ It shows a page where you choose what agents may do. Enter the code from that pa
      Code: Y8AN-FSCD
 
   ✓  Connected as alice
+     Profile       typst.example.com (now in use)
      Permissions   render, read, review
      Access ends   2027-03-20 (UTC)
-     Key saved in  /home/alice/.config/typserif-mcp/login.json
+     Key saved in  /home/alice/.config/typserif-mcp/profiles.json
                    Only your user account can read it.
 
   Add it to your AI app
@@ -90,9 +91,40 @@ Then add the server to your MCP client. Most clients use this format:
 }
 ```
 
-The key is saved in `~/.config/typserif-mcp/login.json` (`%APPDATA%` on Windows), where only your user account can read it. `typserif-mcp logout` removes it from your computer. Delete the key in Typserif too, so it stops working everywhere.
+The key is saved in `~/.config/typserif-mcp/profiles.json` (`%APPDATA%` on Windows), where only your user account can read it. `typserif-mcp logout` removes it from your computer. Delete the key in Typserif too, so it stops working everywhere.
 
 You can also use a key you created yourself: set `TYPSERIF_URL` and `TYPSERIF_API_KEY` in the `env` of the client instead of logging in.
+
+### Several servers
+
+Each login is saved as a profile. Log in once for each server, and switch between them:
+
+```bash
+typserif-mcp login typst.example.com --profile work
+typserif-mcp login localhost:3000 --profile home
+typserif-mcp profiles
+typserif-mcp use work
+```
+
+| Command | What it does |
+|---|---|
+| `login [address] --profile <name>` | Adds a profile and switches to it. Without `--profile`, the name comes from the address. Log in to a profile again to replace its key. |
+| `profiles` | Shows every profile and marks the one in use. |
+| `use <profile>` | Switches to a profile. |
+| `logout [profile]` | Removes a profile, or the one in use. |
+
+Restart your AI app after switching, or reconnect the MCP server in it. A server that is already running keeps its profile. The settings of the app stay the same, as long as they do not contain `--profile`, `TYPSERIF_PROFILE`, `TYPSERIF_URL` or `TYPSERIF_API_KEY`.
+
+A login from version 0.1.1 or earlier becomes a profile by itself.
+
+To use several servers at the same time, add each profile to your AI app under its own name:
+
+```bash
+claude mcp add --scope user typserif-work -- typserif-mcp --profile work
+claude mcp add --scope user typserif-home -- typserif-mcp --profile home
+```
+
+### Docker
 
 With Docker instead of Rust, build the image with `docker build -t typserif-mcp .` and use:
 
@@ -198,6 +230,7 @@ Agents only see the tools their key can use.
 | `TYPSERIF_URL` | from `login` | Address of your Typserif server. Required with `http` or `TYPSERIF_API_KEY`. |
 | `MCP_TRANSPORT` | `stdio` | `stdio` for one client on this computer, `http` for a shared server. The Docker image uses `http`. |
 | `TYPSERIF_API_KEY` | from `login` | The key to use. Ignored with `http`. |
+| `TYPSERIF_PROFILE` | the one in use | The profile to use, like `--profile`. Ignored with `http`. Cannot be combined with `TYPSERIF_API_KEY`. |
 | `TYPSERIF_WORKSPACE` | | Team id, to work in a team's drive with `stdio`. |
 | `MCP_SCOPES` | all | Tools to offer, such as `read,review`. Keys cannot use more than this. |
 | `MCP_HOST`, `MCP_PORT` | `127.0.0.1`, `8080` | Where `http` listens. The Docker image listens on `0.0.0.0`. |
@@ -226,7 +259,7 @@ cargo clippy --all-targets
 
 To release, change the version in `Cargo.toml` and push a tag such as `v0.1.0`. GitHub then builds the programs and the Docker image.
 
-`src/tools` has one file for each group of tools, and `src/sign_in` lets web apps sign in. `src/api.rs` sends requests to Typserif, and `src/http.rs` is the HTTP server.
+`src/tools` has one file for each group of tools, `src/profiles` saves logins and switches between them, and `src/sign_in` lets web apps sign in. `src/api.rs` sends requests to Typserif, and `src/http.rs` is the HTTP server.
 
 ## License
 

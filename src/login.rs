@@ -6,7 +6,7 @@ use url::Url;
 
 use crate::api::http_client;
 use crate::connection::{connect_page, exchange};
-use crate::saved_login::{self, SavedLogin};
+use crate::profiles::{check_name, is_same_server, storage, Profiles, SavedLogin};
 use crate::sign_in::clients::is_this_computer;
 use crate::terminal::Terminal;
 
@@ -44,22 +44,53 @@ fn server_address(entered: &str) -> anyhow::Result<Url> {
     Ok(url)
 }
 
-pub async fn log_in(address: Option<String>) -> anyhow::Result<()> {
+fn choose_server(address: Option<String>, profile: Option<&SavedLogin>) -> anyhow::Result<Url> {
+    let from_environment = || std::env::var("TYPSERIF_URL").ok().filter(|url| !url.trim().is_empty());
+    match address.or_else(|| profile.map(|login| login.url.to_string())).or_else(from_environment) {
+        Some(address) => server_address(&address),
+        None => server_address(&ask("\n  Address of your Typserif server: ")?),
+    }
+}
+
+fn confirm_unsafe_server(terminal: &Terminal, server: &Url) -> anyhow::Result<()> {
+    if server.scheme() == "https" || is_this_computer(server) {
+        return Ok(());
+    }
+    terminal.warning(&format!("{server} does not use HTTPS, so others on the network could read your key."));
+    if !ask("     Continue anyway? [y/N] ")?.eq_ignore_ascii_case("y") {
+        bail!("Stopped. Nothing was saved.");
+    }
+    Ok(())
+}
+
+fn show_next_steps(terminal: &Terminal, profile_count: usize) {
+    if profile_count > 1 {
+        println!("\n  {}", terminal.bold("Switch between your profiles"));
+        terminal.detail("Show all", "typserif-mcp profiles");
+        terminal.detail("Switch", "typserif-mcp use <profile>");
+        terminal.detail("", &terminal.dim("Restart your AI app after switching or logging in."));
+    }
+    println!("\n  {}", terminal.bold("Add it to your AI app"));
+    terminal.detail("Claude Code", "claude mcp add --scope user typserif -- typserif-mcp");
+    terminal.detail("Other apps", "Add an MCP server with the command typserif-mcp");
+    terminal.detail("Guide", CLIENT_GUIDE);
+    println!();
+}
+
+pub async fn log_in(address: Option<String>, profile: Option<String>) -> anyhow::Result<()> {
+    if let Some(name) = &profile {
+        check_name(name)?;
+    }
     let terminal = Terminal::detect();
     terminal.banner("Connect your AI apps to Typserif");
-    let entered = match address.or_else(|| std::env::var("TYPSERIF_URL").ok().filter(|url| !url.trim().is_empty())) {
-        Some(address) => address,
-        None => ask("\n  Address of your Typserif server: ")?,
-    };
-    let server = server_address(&entered)?;
-    let folder = saved_login::folder()?;
-    let replaced = SavedLogin::load(&folder).ok().flatten();
-    if server.scheme() == "http" && !is_this_computer(&server) {
-        terminal.warning(&format!("{server} does not use HTTPS, so others on the network could read your key."));
-        if !ask("     Continue anyway? [y/N] ")?.eq_ignore_ascii_case("y") {
-            bail!("Stopped. Nothing was saved.");
-        }
+    let folder = storage::folder()?;
+    let known = Profiles::load(&folder)?;
+    let server = choose_server(address, profile.as_deref().and_then(|name| known.get(name)))?;
+    let profile = profile.unwrap_or_else(|| known.name_for(&server));
+    if let Some(existing) = known.get(&profile).filter(|login| !is_same_server(&login.url, &server)) {
+        bail!("The profile {profile} is for {}. Choose another name with --profile, or remove it first with typserif-mcp logout {profile}.", existing.url);
     }
+    confirm_unsafe_server(&terminal, &server)?;
 
     terminal.step(1, "Open this page and choose what the agent may do");
     println!("     {}", terminal.accent(connect_page(&server)?.as_str()));
@@ -67,36 +98,22 @@ pub async fn log_in(address: Option<String>) -> anyhow::Result<()> {
     let code = ask("     Code: ")?;
     let connection = exchange(&http_client(TIMEOUT)?, &server, &code).await.map_err(|problem| anyhow::anyhow!(problem.message))?;
 
-    let saved = SavedLogin { url: server, key: connection.key, name: connection.name, username: connection.username, expires_at: connection.expires_at };
-    let path = saved.save(&folder)?;
-    terminal.success(&format!("Connected as {}", saved.username));
+    let login = SavedLogin { url: server, key: connection.key, name: connection.name, username: connection.username, expires_at: connection.expires_at };
+    let mut profiles = Profiles::load(&folder)?;
+    let replaced = profiles.add(&profile, login.clone());
+    let path = profiles.save(&folder)?;
+    terminal.success(&format!("Connected as {}", login.username));
+    terminal.detail("Profile", &format!("{profile} (now in use)"));
     terminal.detail("Permissions", &connection.scopes.join(", "));
-    if let Some(expires_at) = &saved.expires_at {
-        terminal.detail("Access ends", &format!("{} (UTC)", expires_at.get(..10).unwrap_or(expires_at)));
+    if let Some(last_day) = login.last_day() {
+        terminal.detail("Access ends", &format!("{last_day} (UTC)"));
     }
     terminal.detail("Key saved in", &path.display().to_string());
     terminal.detail("", &terminal.dim("Only your user account can read it."));
     if let Some(replaced) = replaced {
         terminal.warning(&format!("This replaces \"{}\". Delete that key in Typserif under Settings, API Keys if you no longer need it.", replaced.name));
     }
-
-    println!("\n  {}", terminal.bold("Add it to your AI app"));
-    terminal.detail("Claude Code", "claude mcp add --scope user typserif -- typserif-mcp");
-    terminal.detail("Other apps", "Add an MCP server with the command typserif-mcp");
-    terminal.detail("Guide", CLIENT_GUIDE);
-    println!();
-    Ok(())
-}
-
-pub fn log_out() -> anyhow::Result<()> {
-    let folder = saved_login::folder()?;
-    let name = SavedLogin::load(&folder).ok().flatten().map(|saved| saved.name);
-    if !SavedLogin::remove(&folder)? {
-        println!("There is no saved login.");
-        return Ok(());
-    }
-    let key = name.map(|name| format!("\"{name}\"")).unwrap_or_else(|| "the key".to_string());
-    println!("The saved login was removed from this computer.\nAlso delete {key} in Typserif under Settings, API Keys, so it stops working everywhere.");
+    show_next_steps(&terminal, profiles.len());
     Ok(())
 }
 

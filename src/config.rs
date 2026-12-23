@@ -4,11 +4,12 @@ use anyhow::{bail, Context};
 use url::Url;
 
 use crate::api::Credentials;
-use crate::saved_login::{self, SavedLogin};
+use crate::profiles::{is_same_server, storage, Profiles};
 use crate::scopes::Scope;
 use crate::sign_in::clients::is_this_computer;
 use crate::sign_in::SignInOptions;
 
+const PROFILE_VARIABLE: &str = "TYPSERIF_PROFILE";
 const DEFAULT_PORT: u16 = 8080;
 const DEFAULT_TIMEOUT_SECONDS: u64 = 150;
 const DEFAULT_MAX_BODY_MB: usize = 10;
@@ -40,7 +41,7 @@ pub struct Config {
 }
 
 type Variables<'a> = &'a dyn Fn(&str) -> Option<String>;
-type SavedLogins<'a> = &'a dyn Fn() -> anyhow::Result<Option<SavedLogin>>;
+type LoadProfiles<'a> = &'a dyn Fn() -> anyhow::Result<Profiles>;
 
 fn list(variables: Variables, name: &str) -> Vec<String> {
     let value = variables(name).unwrap_or_default();
@@ -118,15 +119,17 @@ fn http_options(variables: Variables, typserif: &Url) -> anyhow::Result<HttpOpti
     })
 }
 
-fn stdio_connection(variables: Variables, saved_login: SavedLogins) -> anyhow::Result<(Url, Credentials)> {
-    let (url, key) = match variables("TYPSERIF_API_KEY") {
-        Some(key) => (typserif_url(variables)?, key),
-        None => {
-            let saved = saved_login()?.context("Run typserif-mcp login first, or set TYPSERIF_URL and TYPSERIF_API_KEY")?;
-            if variables("TYPSERIF_URL").is_some() && typserif_url(variables)? != saved.url {
-                bail!("The saved login is for {}, but TYPSERIF_URL is another server. Run typserif-mcp login for that server.", saved.url);
+fn stdio_connection(variables: Variables, load_profiles: LoadProfiles) -> anyhow::Result<(Url, Credentials)> {
+    let (url, key) = match (variables("TYPSERIF_API_KEY"), variables(PROFILE_VARIABLE)) {
+        (Some(_), Some(_)) => bail!("Use a profile or TYPSERIF_API_KEY, not both"),
+        (Some(key), None) => (typserif_url(variables)?, key),
+        (None, profile) => {
+            let profiles = load_profiles()?;
+            let login = profiles.chosen(profile.as_deref().map(str::trim))?;
+            if variables("TYPSERIF_URL").is_some() && !is_same_server(&typserif_url(variables)?, &login.url) {
+                bail!("The chosen profile is for {}, but TYPSERIF_URL is another server. Remove TYPSERIF_URL or choose another profile.", login.url);
             }
-            (saved.url, saved.key)
+            (login.url.clone(), login.key.clone())
         }
     };
     let credentials = Credentials::new(&key, variables("TYPSERIF_WORKSPACE").as_deref());
@@ -134,15 +137,18 @@ fn stdio_connection(variables: Variables, saved_login: SavedLogins) -> anyhow::R
 }
 
 impl Config {
-    pub fn from_environment() -> anyhow::Result<Self> {
-        let variables = |name: &str| std::env::var(name).ok().filter(|value| !value.trim().is_empty());
-        Self::from_variables(&variables, &|| SavedLogin::load(&saved_login::folder()?))
+    pub fn from_environment(profile: Option<String>) -> anyhow::Result<Self> {
+        let variables = |name: &str| {
+            let from_command = if name == PROFILE_VARIABLE { profile.clone() } else { None };
+            from_command.or_else(|| std::env::var(name).ok().filter(|value| !value.trim().is_empty()))
+        };
+        Self::from_variables(&variables, &|| Profiles::load(&storage::folder()?))
     }
 
-    fn from_variables(variables: Variables, saved_login: SavedLogins) -> anyhow::Result<Self> {
+    fn from_variables(variables: Variables, load_profiles: LoadProfiles) -> anyhow::Result<Self> {
         let (typserif_url, transport) = match variables("MCP_TRANSPORT").as_deref().map(str::trim) {
             None | Some("stdio") => {
-                let (url, credentials) = stdio_connection(variables, saved_login)?;
+                let (url, credentials) = stdio_connection(variables, load_profiles)?;
                 (url, Transport::Stdio { credentials })
             }
             Some("http") => {
@@ -164,36 +170,40 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::profiles::test_login;
 
     fn config(entries: &[(&str, &str)]) -> anyhow::Result<Config> {
         let find = |name: &str| entries.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string());
-        Config::from_variables(&find, &|| Ok(None))
+        Config::from_variables(&find, &|| Ok(Profiles::default()))
     }
 
-    fn with_saved_login(entries: &[(&str, &str)]) -> anyhow::Result<Config> {
+    fn with_profiles(entries: &[(&str, &str)]) -> anyhow::Result<Config> {
         let find = |name: &str| entries.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string());
-        let saved = SavedLogin {
-            url: Url::parse("https://saved.example.com").unwrap(),
-            key: "td_saved".to_string(),
-            name: "Agent".to_string(),
-            username: "alice".to_string(),
-            expires_at: None,
-        };
-        Config::from_variables(&find, &|| Ok(Some(saved.clone())))
+        let mut profiles = Profiles::default();
+        profiles.add("work", test_login("https://work.example.com", "td_work"));
+        profiles.add("saved", test_login("https://saved.example.com", "td_saved"));
+        Config::from_variables(&find, &|| Ok(profiles.clone()))
+    }
+
+    #[test]
+    fn a_profile_can_be_chosen_without_switching() {
+        assert_eq!(with_profiles(&[(PROFILE_VARIABLE, "work")]).unwrap().typserif_url.as_str(), "https://work.example.com/");
+        assert!(with_profiles(&[(PROFILE_VARIABLE, "other")]).is_err());
+        assert!(with_profiles(&[(PROFILE_VARIABLE, "work"), ("TYPSERIF_URL", "https://work.example.com"), ("TYPSERIF_API_KEY", "td_key")]).is_err());
     }
 
     #[test]
     fn a_saved_login_only_goes_to_its_own_server() {
-        assert_eq!(with_saved_login(&[]).unwrap().typserif_url.as_str(), "https://saved.example.com/");
-        assert!(with_saved_login(&[("TYPSERIF_URL", "https://saved.example.com")]).is_ok());
-        assert!(with_saved_login(&[("TYPSERIF_URL", "https://other.example.com")]).is_err());
-        let chosen = with_saved_login(&[("TYPSERIF_URL", "https://other.example.com"), ("TYPSERIF_API_KEY", "td_key")]).unwrap();
+        assert_eq!(with_profiles(&[]).unwrap().typserif_url.as_str(), "https://saved.example.com/");
+        assert!(with_profiles(&[("TYPSERIF_URL", "https://saved.example.com")]).is_ok());
+        assert!(with_profiles(&[("TYPSERIF_URL", "https://other.example.com")]).is_err());
+        let chosen = with_profiles(&[("TYPSERIF_URL", "https://other.example.com"), ("TYPSERIF_API_KEY", "td_key")]).unwrap();
         assert_eq!(chosen.typserif_url.as_str(), "https://other.example.com/");
     }
 
     #[test]
     fn a_shared_server_never_uses_a_saved_login() {
-        assert!(with_saved_login(&[("MCP_TRANSPORT", "http")]).is_err());
+        assert!(with_profiles(&[("MCP_TRANSPORT", "http")]).is_err());
     }
 
     #[test]
